@@ -1,7 +1,6 @@
-from sqlalchemy import create_engine, Column, Integer, String, Float
+from sqlalchemy import create_engine, Column, Integer, String, Float, Text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-# sklep.db w folderze backend
 SQLALCHEMY_DATABASE_URL = "sqlite:///./sklep.db"
 
 engine = create_engine(
@@ -10,7 +9,7 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
-# Model tabeli w bazie sql
+
 class ProductDB(Base):
     __tablename__ = "products"
 
@@ -21,3 +20,9 @@ class ProductDB(Base):
     storage = Column(Integer)
     price = Column(Float)
     image = Column(String)
+    display = Column(String)
+    battery = Column(String)
+    connectivity = Column(String)
+    warranty = Column(String)
+    colors_json = Column(Text)
+    storage_options_json = Column(Text)

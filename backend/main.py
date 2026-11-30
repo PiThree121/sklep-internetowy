@@ -19,6 +19,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+STORAGE_DELTAS = {
+    128: -300.0,
+    256: 0.0,
+    512: 600.0,
+    1024: 1200.0,
+}
+
+
 def get_db():
     db = SessionLocal()
     try:
@@ -26,7 +34,13 @@ def get_db():
     finally:
         db.close()
 
-# schemat przy dodawaniu i edycji telefonu 
+
+def calculate_variant_price(base_price: float, base_storage: int, target_storage: int) -> float:
+    base_delta = STORAGE_DELTAS.get(int(base_storage), 0.0)
+    target_delta = STORAGE_DELTAS.get(int(target_storage), 0.0)
+    return round(max(499.0, float(base_price) + (target_delta - base_delta)), 2)
+
+
 class ProductCreate(BaseModel):
     name: str
     system: str
@@ -35,7 +49,7 @@ class ProductCreate(BaseModel):
     price: float
     image: str = "/images/default.jpg"
 
-# wypelnienie bazy telefonami startowymi przy pierwszym uruchomieniu 
+
 @app.on_event("startup")
 def seed_data():
     db = SessionLocal()
@@ -50,13 +64,13 @@ def seed_data():
             ProductDB(name="iPhone 17 Pro 256GB", system="iOS", ram=8, storage=256, price=5399.00, image="/images/iphone17pro.jpg"),
             ProductDB(name="iPhone 17 256GB", system="iOS", ram=8, storage=256, price=3599.00, image="/images/iphone17.jpg"),
             ProductDB(name="iPhone Duo 512GB", system="iOS", ram=12, storage=512, price=10499.00, image="/images/iphoneduo.jpg"),
-            ProductDB(name="iPhone Air 256", system="iOS", ram=8, storage=256, price=3499.00, image="/images/iphoneair.jpg"),
+            ProductDB(name="iPhone Air 256GB", system="iOS", ram=8, storage=256, price=3499.00, image="/images/iphoneair.jpg"),
         ]
         db.add_all(initial_products)
         db.commit()
     db.close()
 
-# pobieranie produktu z filtrami z SQLite
+
 @app.get("/api/products")
 def get_products(
     search: Optional[str] = None,
@@ -84,7 +98,34 @@ def get_products(
 
     return query.all()
 
-# endpoint zwracajacy opcje filtrow z bazy 
+
+@app.get("/api/products/{product_id}")
+def get_product(product_id: int, db: Session = Depends(get_db)):
+    product = db.query(ProductDB).filter(ProductDB.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Nie znaleziono produktu")
+    return product
+
+
+@app.get("/api/products/{product_id}/quote")
+def get_product_quote(
+    product_id: int,
+    storage: Optional[int] = None,
+    db: Session = Depends(get_db)
+):
+    product = db.query(ProductDB).filter(ProductDB.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Nie znaleziono produktu")
+
+    chosen_storage = int(storage) if storage is not None else int(product.storage)
+    unit_price = calculate_variant_price(product.price, product.storage, chosen_storage)
+    return {
+        "product_id": product.id,
+        "storage": chosen_storage,
+        "price": unit_price,
+    }
+
+
 @app.get("/api/filters")
 def get_filter_options(db: Session = Depends(get_db)):
     rams = sorted([r[0] for r in db.query(ProductDB.ram).distinct().all()], reverse=True)
@@ -92,7 +133,7 @@ def get_filter_options(db: Session = Depends(get_db)):
     systems = [sys[0] for sys in db.query(ProductDB.system).distinct().all()]
     return {"systems": systems, "ram": rams, "storage": storages}
 
-# dodanie produktu
+
 @app.post("/api/products")
 def add_product(product: ProductCreate, db: Session = Depends(get_db)):
     new_product = ProductDB(**product.model_dump())
@@ -101,21 +142,21 @@ def add_product(product: ProductCreate, db: Session = Depends(get_db)):
     db.refresh(new_product)
     return new_product
 
-# edycja produktu
+
 @app.put("/api/products/{product_id}")
 def update_product(product_id: int, updated_data: ProductCreate, db: Session = Depends(get_db)):
     product = db.query(ProductDB).filter(ProductDB.id == product_id).first()
     if not product:
         raise HTTPException(status_code=404, detail="Nie znaleziono produktu")
-    
+
     for key, value in updated_data.model_dump().items():
         setattr(product, key, value)
-        
+
     db.commit()
     db.refresh(product)
     return product
 
-# usuwanie produktu
+
 @app.delete("/api/products/{product_id}")
 def delete_product(product_id: int, db: Session = Depends(get_db)):
     product = db.query(ProductDB).filter(ProductDB.id == product_id).first()
