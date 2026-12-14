@@ -1,11 +1,13 @@
-from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi import FastAPI, Depends, HTTPException, Query, Header
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional, List
 
+from datetime import datetime
+import json
 import database
-from database import ProductDB, SessionLocal
+from database import ProductDB, OrderDB, SessionLocal
 
 database.Base.metadata.create_all(bind=database.engine)
 
@@ -26,6 +28,12 @@ STORAGE_DELTAS = {
     1024: 1200.0,
 }
 
+ADMIN_PASSWORD = "admin123"
+
+
+def verify_admin(x_admin_password: Optional[str] = Header(None)):
+    if x_admin_password != ADMIN_PASSWORD:
+        raise HTTPException(status_code=401, detail="Brak dostępu!")
 
 def get_db():
     db = SessionLocal()
@@ -48,6 +56,24 @@ class ProductCreate(BaseModel):
     storage: int
     price: float
     image: str = "/images/default.jpg"
+
+
+class OrderItemSchema(BaseModel):
+    name: str
+    qty: int
+    price: float
+
+
+class OrderCreate(BaseModel):
+    customer_name: str
+    email: str
+    phone: str
+    address: str
+    items: List[OrderItemSchema]
+
+
+class OrderStatusUpdate(BaseModel):
+    status: str
 
 
 @app.on_event("startup")
@@ -165,3 +191,94 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
     db.delete(product)
     db.commit()
     return {"message": "Usunięto produkt"}
+
+
+@app.post("/api/orders")
+def create_order(order: OrderCreate, db: Session = Depends(get_db)):
+    if not order.items:
+        raise HTTPException(status_code=400, detail="Koszyk jest pusty")
+
+    total = round(sum(item.price * item.qty for item in order.items), 2)
+    items_serialized = json.dumps([item.model_dump() for item in order.items], ensure_ascii=False)
+
+    new_order = OrderDB(
+        customer_name=order.customer_name.strip(),
+        email=order.email.strip(),
+        phone=order.phone.strip(),
+        address=order.address.strip(),
+        items_json=items_serialized,
+        total_price=total,
+        status="Nowe",
+        created_at=datetime.now().strftime("%Y-%m-%d %H:%M")
+    )
+    db.add(new_order)
+    db.commit()
+    db.refresh(new_order)
+    return {"id": new_order.id, "message": "Zamówienie zostało złożone"}
+
+
+@app.get("/api/orders")
+def get_orders(db: Session = Depends(get_db), _: None = Depends(verify_admin)):
+    orders = db.query(OrderDB).order_by(OrderDB.id.desc()).all()
+    return [
+        {
+            "id": o.id,
+            "customer_name": o.customer_name,
+            "email": o.email,
+            "phone": o.phone,
+            "address": o.address,
+            "items": json.loads(o.items_json) if o.items_json else [],
+            "total_price": o.total_price,
+            "status": o.status,
+            "created_at": o.created_at
+        }
+        for o in orders
+    ]
+
+
+@app.get("/api/orders")
+def get_orders(db: Session = Depends(get_db), _: None = Depends(verify_admin)):
+    orders = db.query(OrderDB).order_by(OrderDB.id.desc()).all()
+    return [
+        {
+            "id": o.id,
+            "customer_name": o.customer_name,
+            "email": o.email,
+            "phone": o.phone,
+            "address": o.address,
+            "items": json.loads(o.items_json) if o.items_json else [],
+            "total_price": o.total_price,
+            "status": o.status,
+            "created_at": o.created_at
+        }
+        for o in orders
+    ]
+
+
+@app.patch("/api/orders/{order_id}/status")
+def update_order_status(
+    order_id: int,
+    payload: OrderStatusUpdate,
+    db: Session = Depends(get_db),
+    _: None = Depends(verify_admin)
+):
+    order = db.query(OrderDB).filter(OrderDB.id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Nie znaleziono zamówienia")
+    order.status = payload.status
+    db.commit()
+    return {"id": order.id, "status": order.status}
+
+
+@app.delete("/api/orders/{order_id}")
+def delete_order(
+    order_id: int,
+    db: Session = Depends(get_db),
+    _: None = Depends(verify_admin)
+):
+    order = db.query(OrderDB).filter(OrderDB.id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Nie znaleziono zamówienia")
+    db.delete(order)
+    db.commit()
+    return {"message": "Usunięto zamówienie"}

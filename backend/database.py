@@ -26,3 +26,17 @@ class ProductDB(Base):
     warranty = Column(String)
     colors_json = Column(Text)
     storage_options_json = Column(Text)
+
+
+class OrderDB(Base):
+    __tablename__ = "orders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    customer_name = Column(String)
+    email = Column(String)
+    phone = Column(String)
+    address = Column(String)
+    items_json = Column(Text)
+    total_price = Column(Float)
+    status = Column(String, default="Nowe")
+    created_at = Column(String)
