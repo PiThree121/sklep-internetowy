@@ -372,23 +372,127 @@ function ProductDetailPage({
 }
 
 function CartDrawer({ isOpen, onClose, cartItems, onChangeQty, onRemove, onClear }) {
+    const [checkoutMode, setCheckoutMode] = useState(false);
+    const [customerName, setCustomerName] = useState('');
+    const [email, setEmail] = useState('');
+    const [phone, setPhone] = useState('');
+    const [address, setAddress] = useState('');
+    const [submitting, setSubmitting] = useState(false);
+    const [orderSuccessId, setOrderSuccessId] = useState(null);
+    const [orderError, setOrderError] = useState(null);
+
+    useEffect(() => {
+        if (!isOpen) {
+            setCheckoutMode(false);
+            setOrderError(null);
+            setOrderSuccessId(null);
+        }
+    }, [isOpen]);
+
     if (!isOpen) return null;
 
     const totalPrice = cartItems.reduce((sum, entry) => sum + entry.item.price * entry.qty, 0);
+
+    const handleSubmitOrder = async (e) => {
+        e.preventDefault();
+        setOrderError(null);
+        setSubmitting(true);
+
+        try {
+            const res = await fetch(`${API_URL}/api/orders`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    customer_name: customerName,
+                    email,
+                    phone,
+                    address,
+                    items: cartItems.map((entry) => ({
+                        name: entry.item.name,
+                        qty: entry.qty,
+                        price: entry.item.price
+                    }))
+                })
+            });
+
+            if (!res.ok) throw new Error();
+            const data = await res.json();
+
+            setOrderSuccessId(data.id);
+            setCustomerName('');
+            setEmail('');
+            setPhone('');
+            setAddress('');
+            setCheckoutMode(false);
+            onClear();
+        } catch {
+            setOrderError('Nie udało się wysłać zamówienia.');
+        } finally {
+            setSubmitting(false);
+        }
+    };
 
     return (
         <div className="cart-backdrop" onClick={onClose}>
             <aside className="cart-drawer" onClick={(e) => e.stopPropagation()}>
                 <div className="cart-body">
                     <div className="cart-header">
-                        <h2>Koszyk</h2>
+                        <h2>{checkoutMode ? 'Dane do wysyłki' : 'Koszyk'}</h2>
                         <button type="button" className="cart-close" onClick={onClose}>
                             ✕
                         </button>
                     </div>
 
-                    {cartItems.length === 0 ? (
+                    {orderSuccessId ? (
+                        <div className="order-success-box">
+                            <h3>Zamówienie #{orderSuccessId} przyjęte</h3>
+                            <p>Dziękujemy za zakup. Zamówienie trafiło do realizacji.</p>
+                            <button type="button" className="detail-add-btn full-btn" onClick={onClose}>
+                                Zamknij
+                            </button>
+                        </div>
+                    ) : cartItems.length === 0 ? (
                         <p className="cart-empty">Twój koszyk jest pusty.</p>
+                    ) : checkoutMode ? (
+                        <form id="checkout-form" className="checkout-form" onSubmit={handleSubmitOrder}>
+                            <label>
+                                Imię i nazwisko
+                                <input
+                                    type="text"
+                                    required
+                                    value={customerName}
+                                    onChange={(e) => setCustomerName(e.target.value)}
+                                />
+                            </label>
+                            <label>
+                                Adres e-mail
+                                <input
+                                    type="email"
+                                    required
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                />
+                            </label>
+                            <label>
+                                Numer telefonu
+                                <input
+                                    type="tel"
+                                    required
+                                    value={phone}
+                                    onChange={(e) => setPhone(e.target.value)}
+                                />
+                            </label>
+                            <label>
+                                Adres dostawy
+                                <textarea
+                                    required
+                                    rows={3}
+                                    value={address}
+                                    onChange={(e) => setAddress(e.target.value)}
+                                />
+                            </label>
+                            {orderError && <p className="order-error">{orderError}</p>}
+                        </form>
                     ) : (
                         <ul className="cart-list">
                             {cartItems.map(({ item, qty }) => (
@@ -432,21 +536,243 @@ function CartDrawer({ isOpen, onClose, cartItems, onChangeQty, onRemove, onClear
                     )}
                 </div>
 
-                <div className="cart-footer">
-                    <div className="cart-total">
-                        <span>Razem:</span>
-                        <span>{formatPrice(totalPrice)}</span>
+                {!orderSuccessId && cartItems.length > 0 && (
+                    <div className="cart-footer">
+                        <div className="cart-total">
+                            <span>Razem:</span>
+                            <span>{formatPrice(totalPrice)}</span>
+                        </div>
+
+                        {checkoutMode ? (
+                            <div className="checkout-actions">
+                                <button
+                                    type="submit"
+                                    form="checkout-form"
+                                    className="detail-add-btn full-btn"
+                                    disabled={submitting}
+                                >
+                                    {submitting ? 'Wysyłanie...' : 'Zamawiam i płacę'}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="cart-clear"
+                                    onClick={() => setCheckoutMode(false)}
+                                >
+                                    Wróć do koszyka
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="checkout-actions">
+                                <button
+                                    type="button"
+                                    className="detail-add-btn full-btn"
+                                    onClick={() => setCheckoutMode(true)}
+                                >
+                                    Przejdź do zamówienia
+                                </button>
+                                <button type="button" className="cart-clear" onClick={onClear}>
+                                    Wyczyść koszyk
+                                </button>
+                            </div>
+                        )}
                     </div>
-                    {cartItems.length > 0 && (
-                        <button type="button" className="cart-clear" onClick={onClear}>
-                            Wyczyść koszyk
-                        </button>
-                    )}
-                </div>
+                )}
             </aside>
         </div>
     );
 }
+
+function OrdersView({ adminPassword, onLogin, onLogout, onBack }) {
+    const [orders, setOrders] = useState([]);
+    const [loading, setLoading] = useState(false);
+    const [passwordInput, setPasswordInput] = useState('');
+    const [authError, setAuthError] = useState(null);
+
+    const fetchOrders = async (pwd = adminPassword) => {
+        if (!pwd) return false;
+        setLoading(true);
+        setAuthError(null);
+        try {
+            const res = await fetch(`${API_URL}/api/orders`, {
+                headers: { 'X-Admin-Password': pwd }
+            });
+            if (res.status === 401) {
+                onLogout();
+                setAuthError('Nieprawidłowe hasło administratora.');
+                return false;
+            }
+            const data = res.ok ? await res.json() : [];
+            setOrders(Array.isArray(data) ? data : []);
+            return true;
+        } catch {
+            setOrders([]);
+            return false;
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (adminPassword) {
+            fetchOrders(adminPassword);
+        }
+    }, [adminPassword]);
+
+    const handleLoginSubmit = async (e) => {
+        e.preventDefault();
+        const ok = await fetchOrders(passwordInput);
+        if (ok) {
+            onLogin(passwordInput);
+            setPasswordInput('');
+        }
+    };
+
+    const handleStatusChange = async (orderId, newStatus) => {
+        await fetch(`${API_URL}/api/orders/${orderId}/status`, {
+            method: 'PATCH',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Admin-Password': adminPassword
+            },
+            body: JSON.stringify({ status: newStatus })
+        });
+        fetchOrders();
+    };
+
+    const handleDeleteOrder = async (orderId) => {
+        await fetch(`${API_URL}/api/orders/${orderId}`, {
+            method: 'DELETE',
+            headers: { 'X-Admin-Password': adminPassword }
+        });
+        fetchOrders();
+    };
+
+    if (!adminPassword) {
+        return (
+            <div className="orders-page">
+                <div className="detail-top-actions">
+                    <button type="button" className="back" onClick={onBack}>
+                        ← Wróć do sklepu
+                    </button>
+                </div>
+
+                <div className="admin-login-box">
+                    <h1 className="page-title">Panel administratora</h1>
+                    <p className="empty">Podaj hasło, aby zobaczyć listę zamówień do wysyłki.</p>
+                    <form className="checkout-form" onSubmit={handleLoginSubmit}>
+                        <label>
+                            Hasło administratora
+                            <input
+                                type="password"
+                                required
+                                placeholder="Wpisz hasło..."
+                                value={passwordInput}
+                                onChange={(e) => setPasswordInput(e.target.value)}
+                            />
+                        </label>
+                        {authError && <p className="order-error">{authError}</p>}
+                        <button type="submit" className="detail-add-btn">
+                            Zaloguj się
+                        </button>
+                    </form>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="orders-page">
+            <div className="detail-top-actions">
+                <button type="button" className="back" onClick={onBack}>
+                    ← Wróć do sklepu
+                </button>
+                <div className="topbar-actions">
+                    <button type="button" className="chip" onClick={() => fetchOrders()}>
+                        Odśwież listę
+                    </button>
+                    <button type="button" className="chip" onClick={onLogout}>
+                        Wyloguj admina
+                    </button>
+                </div>
+            </div>
+
+            <h1 className="page-title">Zamówienia do realizacji ({orders.length})</h1>
+
+            {loading ? (
+                <p className="empty">Ładowanie zamówień...</p>
+            ) : orders.length === 0 ? (
+                <p className="empty">Brak złożonych zamówień.</p>
+            ) : (
+                <div className="orders-list">
+                    {orders.map((order) => (
+                        <article key={order.id} className="order-card">
+                            <div className="order-card-header">
+                                <div>
+                                    <strong>Zamówienie #{order.id}</strong>
+                                    <span className="order-date"> • {order.created_at}</span>
+                                </div>
+                                <span className={`order-status ${order.status === 'Wysłane' ? 'sent' : 'new'}`}>
+                                    {order.status}
+                                </span>
+                            </div>
+
+                            <div className="order-grid">
+                                <div className="order-customer">
+                                    <div className="muted-label">Dane odbiorcy i wysyłki:</div>
+                                    <div><b>{order.customer_name}</b></div>
+                                    <div>Tel: {order.phone} • E-mail: {order.email}</div>
+                                    <div className="order-address">Adres: {order.address}</div>
+                                </div>
+
+                                <div className="order-items-box">
+                                    <div className="muted-label">Zamówione telefony:</div>
+                                    <ul className="order-items-list">
+                                        {order.items.map((it, idx) => (
+                                            <li key={idx}>
+                                                {it.qty} × <b>{it.name}</b> ({formatPrice(it.price * it.qty)})
+                                            </li>
+                                        ))}
+                                    </ul>
+                                    <div className="order-total-row">
+                                        Kwota całkowita: <b>{formatPrice(order.total_price)}</b>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="order-actions">
+                                {order.status !== 'Wysłane' ? (
+                                    <button
+                                        type="button"
+                                        className="add-to-cart-btn added"
+                                        onClick={() => handleStatusChange(order.id, 'Wysłane')}
+                                    >
+                                        Oznacz jako wysłane
+                                    </button>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="chip"
+                                        onClick={() => handleStatusChange(order.id, 'Nowe')}
+                                    >
+                                        Cofnij status na Nowe
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    className="cart-remove"
+                                    onClick={() => handleDeleteOrder(order.id)}
+                                >
+                                    Usuń zamówienie
+                                </button>
+                            </div>
+                        </article>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
 
 export default function App() {
     const [products, setProducts] = useState([]);
@@ -464,6 +790,33 @@ export default function App() {
     const [compared, setCompared] = useState([]);
     const [cart, setCart] = useState([]);
     const [cartOpen, setCartOpen] = useState(false);
+    const [showOrders, setShowOrders] = useState(
+    () => window.location.hash === '#admin'
+);
+const [adminPassword, setAdminPassword] = useState(
+    () => sessionStorage.getItem('admin_pwd') || ''
+);
+
+const handleAdminLogin = (pwd) => {
+    sessionStorage.setItem('admin_pwd', pwd);
+    setAdminPassword(pwd);
+};
+
+const handleAdminLogout = () => {
+    sessionStorage.removeItem('admin_pwd');
+    setAdminPassword('');
+};
+
+useEffect(() => {
+    const onHashChange = () => {
+        if (window.location.hash === '#admin') {
+            setSelectedProduct(null);
+            setShowOrders(true);
+        }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+}, []);
 
     const totalCartCount = cart.reduce((sum, entry) => sum + entry.qty, 0);
 
@@ -574,16 +927,66 @@ export default function App() {
     const countAndroid = allProducts.filter((p) => p.system.toLowerCase() === 'android').length;
     const countIOS = allProducts.filter((p) => p.system.toLowerCase() === 'ios').length;
 
-    const renderTopbar = () => (
-        <header className="topbar">
-            <span className="logo" onClick={() => setSelectedProduct(null)}>
-                Sklep GSM
-            </span>
+const renderTopbar = () => (
+    <header className="topbar">
+        <span
+            className="logo"
+            onClick={() => {
+                setSelectedProduct(null);
+                setShowOrders(false);
+                window.history.replaceState(null, '', window.location.pathname);
+            }}
+        >
+            Sklep GSM
+        </span>
+        <div className="topbar-actions">
+            {adminPassword && (
+                <button
+                    type="button"
+                    className={`cart-btn ${showOrders ? 'active-nav' : ''}`}
+                    onClick={() => {
+                        setSelectedProduct(null);
+                        setShowOrders((prev) => !prev);
+                    }}
+                >
+                    Zamówienia
+                </button>
+            )}
             <button type="button" className="cart-btn" onClick={() => setCartOpen(true)}>
                 🛒 Koszyk ({totalCartCount})
             </button>
-        </header>
+        </div>
+    </header>
+);
+
+
+if (showOrders) {
+    return (
+        <div className="page">
+            {renderTopbar()}
+            <main className="container">
+                <OrdersView
+    adminPassword={adminPassword}
+    onLogin={handleAdminLogin}
+    onLogout={handleAdminLogout}
+    onBack={() => {
+        setShowOrders(false);
+        window.history.replaceState(null, '', window.location.pathname);
+    }}
+/>
+            </main>
+            <CartDrawer
+                isOpen={cartOpen}
+                onClose={() => setCartOpen(false)}
+                cartItems={cart}
+                onChangeQty={handleChangeQty}
+                onRemove={handleRemoveFromCart}
+                onClear={handleClearCart}
+            />
+        </div>
     );
+}
+
 
     if (selectedProduct) {
         return (
