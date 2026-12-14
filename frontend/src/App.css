@@ -884,4 +884,11 @@ input[type="checkbox"] {
     }
 }
 
-.admin-login-box
+.admin-login-box {
+    max-width: 420px;
+    margin: 24px auto;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 24px;
+}
